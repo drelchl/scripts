@@ -1033,7 +1033,7 @@ function Motion.stop(inst)
 	springs[inst] = nil
 end
 
-do
+;(function()
 	local sizeSprings = {}
 	function Motion.springSize(inst, target, speed, damping)
 		local s = sizeSprings[inst]
@@ -1065,7 +1065,7 @@ do
 			inst.Size = UDim2.new(cur.X.Scale, math.max(1, s.size.X), cur.Y.Scale, math.max(1, s.size.Y))
 		end
 	end))
-end
+end)()
 
 Util.track(RunService.RenderStepped:Connect(function(dt)
 	local steps = math.clamp(math.ceil(dt * 240), 1, 16)
@@ -7287,7 +7287,7 @@ end
 ---------------------------------------------------------------------------
 -- Multi-Script Dock (middle-left LiquidGlass bar when 2+ scripts use the lib)
 ---------------------------------------------------------------------------
-do
+;(function()
 	local COLLAPSED_SIZE = Vector2.new(44, 56)
 	local EXPANDED_W = 236
 
@@ -7554,7 +7554,7 @@ do
 
 		buildSharedDock(entries)
 	end
-end
+end)()
 
 local saveQueued = false
 local baseEmit = Element._emit

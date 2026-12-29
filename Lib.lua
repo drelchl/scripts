@@ -1033,40 +1033,6 @@ function Motion.stop(inst)
 	springs[inst] = nil
 end
 
-;(function()
-	local sizeSprings = {}
-	function Motion.springSize(inst, target, speed, damping)
-		local s = sizeSprings[inst]
-		if not s then
-			s = { size = Vector2.new(inst.Size.X.Offset, inst.Size.Y.Offset), vel = Vector2.zero }
-			sizeSprings[inst] = s
-		end
-		s.target, s.speed, s.damping = target, speed or 24, damping or 0.72
-	end
-
-	Util.track(RunService.RenderStepped:Connect(function(dt)
-		local steps = math.clamp(math.ceil(dt * 240), 1, 16)
-		local h = dt / steps
-		for inst, s in pairs(sizeSprings) do
-			if not inst.Parent then
-				sizeSprings[inst] = nil
-				continue
-			end
-			local w, z = s.speed, s.damping
-			for _ = 1, steps do
-				s.vel += ((s.target - s.size) * (w * w) - s.vel * (2 * z * w)) * h
-				s.size += s.vel * h
-			end
-			if (s.target - s.size).Magnitude < 0.05 and s.vel.Magnitude < 0.5 then
-				s.size, s.vel = s.target, Vector2.zero
-				sizeSprings[inst] = nil
-			end
-			local cur = inst.Size
-			inst.Size = UDim2.new(cur.X.Scale, math.max(1, s.size.X), cur.Y.Scale, math.max(1, s.size.Y))
-		end
-	end))
-end)()
-
 Util.track(RunService.RenderStepped:Connect(function(dt)
 	local steps = math.clamp(math.ceil(dt * 240), 1, 16)
 	local h = dt / steps
@@ -2564,9 +2530,6 @@ function Library:CreateWindow(o)
 	if UserInputService.TouchEnabled then
 		self:_buildMobileButton(o)
 	end
-	if Library._syncDock then
-		task.defer(Library._syncDock)
-	end
 	return self
 end
 
@@ -3204,9 +3167,6 @@ function Window:Destroy()
 	if i then
 		table.remove(Library.Windows, i)
 	end
-	if Library._syncDock then
-		task.defer(Library._syncDock)
-	end
 	Util.fire(self.Opts.OnDestroy)
 end
 
@@ -3257,11 +3217,8 @@ Util.track(RunService.Heartbeat:Connect(function(dt)
 	end
 end))
 
--- toggle key for every window (disabled when multi-script dock is active)
+-- toggle key for every window
 Util.track(UserInputService.InputBegan:Connect(function(input)
-	if env._LiquidGlassDockActive then
-		return
-	end
 	if typing() or Library.Unloaded then
 		return
 	end
@@ -7284,278 +7241,6 @@ function Library:LoadConfiguration()
 	Library._autoSaveReady = true
 end
 
----------------------------------------------------------------------------
--- Multi-Script Dock (middle-left LiquidGlass bar when 2+ scripts use the lib)
----------------------------------------------------------------------------
-;(function()
-	local COLLAPSED_SIZE = Vector2.new(44, 56)
-	local EXPANDED_W = 236
-
-	local function collectAllWindows()
-		local list = {}
-		for i = #env._LiquidGlassRegistry, 1, -1 do
-			local lib = env._LiquidGlassRegistry[i]
-			if type(lib) == "table" and not lib.Unloaded then
-				for _, w in ipairs(lib.Windows or {}) do
-					if not w.Destroyed then
-						table.insert(list, { lib = lib, win = w })
-					end
-				end
-			else
-				table.remove(env._LiquidGlassRegistry, i)
-			end
-		end
-		return list
-	end
-
-	local function destroySharedDock()
-		local dock = env._LiquidGlassDock
-		if dock then
-			env._LiquidGlassDock = nil
-			pcall(function()
-				if dock.Root then
-					dock.Root:Destroy()
-				end
-			end)
-		end
-	end
-	Library._destroySharedDock = destroySharedDock
-
-	local function buildSharedDock(entries)
-		destroySharedDock()
-		if Library.Unloaded then
-			return
-		end
-
-		local expanded = false
-		local itemH = 40
-		local itemGap = 6
-		local headerH = 22
-		local pad = 10
-		local expandedH = pad + headerH + 6 + (#entries * itemH) + (math.max(0, #entries - 1) * itemGap) + pad
-		local expandedSize = Vector2.new(EXPANDED_W, expandedH)
-
-		local g = Glass.new({
-			Kind = "Surface",
-			Name = "LiquidGlassDock",
-			Parent = Library.Gui,
-			Radius = S.WindowRadius,
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 12, 0.5, 0),
-			Size = UDim2.fromOffset(COLLAPSED_SIZE.X, COLLAPSED_SIZE.Y),
-			ZIndex = nextZ(300),
-			Blur = true,
-		})
-		g.Content.ClipsDescendants = true
-
-		local glow = Glass.glow(g, 0.45)
-
-		local collapsedIcon = Glass.icon({
-			Parent = g.Content,
-			Icon = "layers",
-			Size = 20,
-			Position = UDim2.fromScale(0.5, 0.5),
-			ZIndex = 7,
-		})
-
-		local panel = new("Frame", {
-			Name = "DockPanel",
-			BackgroundTransparency = 1,
-			Size = UDim2.fromScale(1, 1),
-			Visible = false,
-			ZIndex = 7,
-			Parent = g.Content,
-		}, {
-			Util.pad(pad, pad, pad, pad),
-			Util.list(nil, itemGap),
-		})
-
-		local header = Glass.text({
-			Parent = panel,
-			Text = "LOADED SCRIPTS (" .. tostring(#entries) .. ")",
-			Weight = Enum.FontWeight.SemiBold,
-			TextSize = S.Caption,
-			Level = 2,
-			Size = UDim2.new(1, 0, 0, headerH),
-			LayoutOrder = 0,
-			ZIndex = 8,
-		})
-		new("UIPadding", { PaddingLeft = UDim.new(0, 4), Parent = header })
-
-		local rows = {}
-		for idx, entry in ipairs(entries) do
-			local w = entry.win
-			local btnGlass = Glass.new({
-				Kind = "Control",
-				Name = "DockItem_" .. tostring(idx),
-				Parent = panel,
-				Radius = 12,
-				Size = UDim2.new(1, 0, 0, itemH),
-				Shadow = false,
-				LayoutOrder = idx,
-				ZIndex = 8,
-			})
-
-			local icSrc = w.Opts and (w.Opts.Icon or w.Opts.Logo or w.Opts.Image) or "layers"
-			if Assets.isIcon(icSrc) then
-				Glass.icon({
-					Parent = btnGlass.Content,
-					Icon = icSrc,
-					Size = 16,
-					Color = "Accent",
-					Position = UDim2.new(0, 18, 0.5, 0),
-					ZIndex = 9,
-				})
-			else
-				local img = new("ImageLabel", {
-					BackgroundTransparency = 1,
-					AnchorPoint = Vector2.new(0.5, 0.5),
-					Position = UDim2.new(0, 18, 0.5, 0),
-					Size = UDim2.fromOffset(18, 18),
-					ScaleType = Enum.ScaleType.Crop,
-					ZIndex = 9,
-					Parent = btnGlass.Content,
-				}, { Util.corner(5) })
-				Assets.apply(img, icSrc)
-			end
-
-			Glass.text({
-				Parent = btnGlass.Content,
-				Text = tostring(w.Title or "LiquidGlass"),
-				Weight = Enum.FontWeight.SemiBold,
-				TextSize = S.Subhead,
-				Truncate = true,
-				Position = UDim2.new(0, 34, 0, 0),
-				Size = UDim2.new(1, -54, 1, 0),
-				ZIndex = 9,
-			})
-
-			local dot = new("Frame", {
-				Name = "ActiveDot",
-				BorderSizePixel = 0,
-				AnchorPoint = Vector2.new(1, 0.5),
-				Position = UDim2.new(1, -12, 0.5, 0),
-				Size = UDim2.fromOffset(7, 7),
-				ZIndex = 9,
-				Parent = btnGlass.Content,
-			}, { Util.corner(4) })
-			Theme.bind(dot, { BackgroundColor3 = w:IsVisible() and "Accent" or "Text", BackgroundTransparency = function(t)
-				return w:IsVisible() and 0 or t.Text3T
-			end })
-
-			table.insert(rows, { win = w, dot = dot })
-
-			Glass.pressable(btnGlass, {
-				Grow = 1.03,
-				Z = 12,
-				OnClick = function()
-					if w.Destroyed then
-						return
-					end
-					local topZ = 0
-					for _, e in ipairs(entries) do
-						if e.win ~= w and e.win.Root and e.win:IsVisible() then
-							topZ = math.max(topZ, e.win.Root.ZIndex)
-						end
-					end
-					if not w:IsVisible() then
-						if w.Minimized then
-							w:Restore()
-						else
-							w:SetVisible(true)
-						end
-						w:Focus()
-					elseif w.Root and w.Root.ZIndex < topZ then
-						w:Focus()
-					else
-						w:SetVisible(false)
-					end
-					for _, r in ipairs(rows) do
-						local vis = not r.win.Destroyed and r.win:IsVisible()
-						Theme.bind(r.dot, { BackgroundColor3 = vis and "Accent" or "Text", BackgroundTransparency = function(t)
-							return vis and 0 or t.Text3T
-						end })
-					end
-				end,
-			})
-		end
-
-		local function setExpanded(on)
-			if expanded == on then
-				return
-			end
-			expanded = on
-			for _, r in ipairs(rows) do
-				local vis = not r.win.Destroyed and r.win:IsVisible()
-				Theme.bind(r.dot, { BackgroundColor3 = vis and "Accent" or "Text", BackgroundTransparency = function(t)
-					return vis and 0 or t.Text3T
-				end })
-			end
-			if on then
-				collapsedIcon.Visible = false
-				panel.Visible = true
-				Motion.springSize(g.Root, expandedSize, 24, 0.72)
-				tween(g.Scale, 0.35, { Scale = 1.02 }, Enum.EasingStyle.Quint)
-				glow.follow()
-				glow.set(0.45)
-				Sound.play("hover")
-			else
-				panel.Visible = false
-				collapsedIcon.Visible = true
-				Motion.springSize(g.Root, COLLAPSED_SIZE, 26, 0.78)
-				tween(g.Scale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
-				glow.set(0, 0.35)
-			end
-		end
-
-		local hit = hitbox(g.Root, 5)
-		hit.MouseEnter:Connect(function()
-			setExpanded(true)
-		end)
-		hit.MouseMoved:Connect(function()
-			if expanded then
-				glow.follow()
-			end
-		end)
-		hit.MouseLeave:Connect(function()
-			task.defer(function()
-				if not g.Root.Parent then
-					return
-				end
-				if not Motion.inside(g.Root) then
-					setExpanded(false)
-				end
-			end)
-		end)
-
-		env._LiquidGlassDock = {
-			Owner = Library,
-			Root = g.Root,
-			Glass = g,
-		}
-	end
-
-	function Library._syncDock()
-		local entries = collectAllWindows()
-		local multi = #entries > 1
-		env._LiquidGlassDockActive = multi
-
-		if not multi then
-			destroySharedDock()
-			return
-		end
-
-		for _, entry in ipairs(entries) do
-			entry.lib.ToggleKey = nil
-			if entry.win.Opts then
-				entry.win.Opts.ToggleKey = false
-			end
-		end
-
-		buildSharedDock(entries)
-	end
-end)()
-
 local saveQueued = false
 local baseEmit = Element._emit
 function Element:_emit(...)
@@ -7780,15 +7465,6 @@ function Library:Destroy()
 		end
 		if env.LiquidGlass == Library then
 			env.LiquidGlass = env._LiquidGlassRegistry[#env._LiquidGlassRegistry]
-		end
-		if env._LiquidGlassDock and env._LiquidGlassDock.Owner == Library then
-			if Library._destroySharedDock then
-				Library._destroySharedDock()
-			end
-			local nextLib = env._LiquidGlassRegistry[1]
-			if nextLib and nextLib._syncDock then
-				pcall(nextLib._syncDock)
-			end
 		end
 	end)
 end

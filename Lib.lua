@@ -3053,7 +3053,11 @@ function Window:Minimize()
 	if not self.Pill then
 		-- icon and chevron sit on the centers of the capsule's round ends
 		local PH = S.ButtonLarge
-		local p = Glass.new({ Kind = "Surface", Name = "MinimizedPill", Parent = Library.Gui, Radius = PH / 2, AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(220, PH), ZIndex = nextZ(50), BlurStart = 0 })
+		-- no world blur on the pill: any active blur region keeps the camera's
+		-- DepthOfFieldEffect enabled, which blurs every near-camera object on
+		-- screen while the window is only minimized (toggling the window off
+		-- hides all regions, so nothing is left to keep the effect on)
+		local p = Glass.new({ Kind = "Surface", Name = "MinimizedPill", Parent = Library.Gui, Radius = PH / 2, AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(220, PH), ZIndex = nextZ(50), Blur = false })
 		local ic = self.AppIcon and self.Opts and opt(self.Opts, "layers", "Icon", "Logo", "Image")
 		Glass.icon({ Parent = p.Content, Icon = Assets.isIcon(ic) and ic or "layers", Size = 16, Position = UDim2.fromOffset(PH / 2, PH / 2) })
 		local t = Glass.text({ Parent = p.Content, Text = self.Title, Weight = Enum.FontWeight.SemiBold, TextSize = S.Callout, Truncate = true, Position = UDim2.fromOffset(PH / 2 + 16, 0), Size = UDim2.new(1, -(PH + 32), 1, 0) })
@@ -3103,7 +3107,9 @@ function Window:Minimize()
 	p.Root.Position = UDim2.fromOffset(home.X, home.Y - 70)
 	Motion.spring(p.Root, home, 20, 0.62)
 	Glass.surfaceFade(p, true, 0.3)
-	p.BlurRegion:SetTarget(1, 10)
+	if p.BlurRegion then
+		p.BlurRegion:SetTarget(1, 10)
+	end
 end
 
 function Window:Restore()
@@ -3116,7 +3122,9 @@ function Window:Restore()
 		local at = Motion.target(p.Root)
 		Motion.spring(p.Root, Vector2.new(at.X, at.Y - 70), 22, 1)
 		Glass.surfaceFade(p, false, 0.25)
-		p.BlurRegion:SetTarget(0, 12)
+		if p.BlurRegion then
+			p.BlurRegion:SetTarget(0, 12)
+		end
 		task.delay(0.35, function()
 			if not self.Minimized then
 				p.Root.Visible = false
